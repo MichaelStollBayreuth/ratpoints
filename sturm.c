@@ -84,6 +84,94 @@ static long eval_sign(ratpoints_args *args, mpz_t *cofs, long degree,
   return(s);
 }
 
+typedef struct { ratpoints_args *args;
+                 mpz_t **sturm;
+                 long *sturm_degs;
+                 ratpoints_interval *ivlocal, *iptr;
+                 long k, iter; } sturm_context;
+
+/* recursive helper function */
+static void iterate(sturm_context *context,
+                    long nl, long nr, long del, long der, long cleft, long cright,
+                    long sl, long sr, long depth)
+{ /* nl/2^del, nr/2^der : interval left/right endpoints,
+     cleft, cright: sign change counts at endpoints,
+     sl, sr: signs at endpoints,
+     depth: iteration depth */
+  ratpoints_args *args = context->args;
+  mpz_t **sturm = context->sturm;
+  long *sturm_degs = context->sturm_degs;
+  long max = (long)(((unsigned long)(-1))>>1);
+  long min = -max;
+
+  if(cleft == cright && sl < 0) { return; }
+  /* here we know the polynomial is negative on the interval */
+  if((cleft == cright && sl > 0) || depth >= context->iter)
+  /* we have to add/extend an interval if we either know that
+     the polynomial is positive on the interval (first condition)
+     or the maximal iteration depth has been reached (second condition) */
+  { /* l and u are nl/2^del and nr/2^der exactly, as they must be for the
+     * intervals to contain every x with f(x) >= 0.  A finite end at depth
+     * d is 0, +-2^k or n/2^e with |n| <= 2^(d-2): true of +-[0,1] at
+     * depth 2 and +-[2^j,2^(j+1)] at depth j+3, and halving at most
+     * doubles the numerators over a common denominator; so n is a double
+     * up to the depth DBL_MANT_DIG + 2 at which find_points.c clamps
+     * args->sturm.  The ends at infinity, +-LONG_MAX, become +-2^63,
+     * beyond every x = a/b with |a| <= LONG_MAX. */
+    double l = ldexp((double)nl, -(int)del);
+    double u = ldexp((double)nr, -(int)der);
+    ratpoints_interval *iptr = context->iptr;
+
+    if(iptr == &context->ivlocal[0])
+    { iptr->low = l; iptr->up  = u; iptr++; }
+    else
+    { if((iptr-1)->up == l) /* extend interval */
+      { (iptr-1)->up = u; }
+      else /* new interval */
+      { iptr->low = l; iptr->up  = u; iptr++; }
+    }
+    context->iptr = iptr;
+    return;
+  }
+  /* now we must split the interval and evaluate the sturm sequence
+     at the midpoint */
+  { long nm, dem, s0, s1, s2, s, cmid = 0, n;
+
+    if(nl == min)
+    { if(nr == max) { nm = 0; dem = 0; }
+      else { nm = (nr == 0) ? -1 : 2*nr; dem = 0; }
+    }
+    else
+    { if(nr == max) { nm = (nl == 0) ? 1 : 2*nl; dem = 0; }
+      else /* "normal" case */
+      { if(del == der) /* then both are zero */
+        { if(((nl+nr) & 1) == 0) { nm = (nl+nr)>>1; dem = 0; }
+          else { nm = nl+nr; dem = 1; }
+        }
+        else /* here one de* is greater */
+        { /* multiply rather than shift: nl and nr may be negative */
+          if(del > der) { nm = nl + nr*(1L<<(del-der)); dem = del+1; }
+          else { nm = nl*(1L<<(der-del)) + nr; dem = der+1; }
+        }
+      }
+    }
+    s0 = eval_sign(args, sturm[0], sturm_degs[0], nm, dem);
+    s1 = eval_sign(args, sturm[1], sturm_degs[1], nm, dem);
+    if(s0*s1 == -1) { cmid++; }
+    s = (s1 == 0) ? s0 : s1;
+    for(n = 2; n <= context->k; n++)
+    { s2 = eval_sign(args, sturm[n], sturm_degs[n], nm, dem);
+      if(s2 == -s) { cmid++; s = s2; }
+      else if(s2 != 0) { s = s2; }
+    }
+    /* now recurse */
+    iterate(context, nl, nm, del, dem, cleft, (s0==0) ? (cmid+1) : cmid,
+            sl, (s0==0) ? -s1 : s0, depth+1);
+    iterate(context, nm, nr, dem, der, cmid, cright,
+            (s0==0) ? s1 : s0, sr, depth+1);
+  }
+} /* end iterate() */
+
 /* The Sturm sequence is kept on the heap, since the degree sizes it, as a
  * triangular array: the k-th polynomial has degree at most degree - k, but
  * its row first receives a copy of the (k-2)-nd, which the division then
@@ -215,88 +303,15 @@ long _ratpoints_compute_sturm(ratpoints_args *args)
   /* Find list of intervals that may contain points */
   /* recall: typedef struct {double low; double up;} ratpoints_interval; */
   { /* into ivlocal[], which holds 1 + floor(degree/2) intervals */
-    ratpoints_interval *iptr = &ivlocal[0];
+    sturm_context context = {args, sturm, sturm_degs, ivlocal, ivlocal, k, iter};
     long max = (long)(((unsigned long)(-1))>>1);
     long min = -max;
     long num_intervals;
     long slcf = mpz_sgn(cofs[degree]);
 
-    /* recursive helper function */
-    void iterate(long nl, long nr, long del, long der, long cleft, long cright,
-                 long sl, long sr, long depth)
-    { /* nl/2^del, nr/2^der : interval left/right endpoints,
-         cleft, cright: sign change counts at endpoints,
-         sl, sr: signs at endpoints,
-         depth: iteration depth */
-      if(cleft == cright && sl < 0) { return; }
-      /* here we know the polynomial is negative on the interval */
-      if((cleft == cright && sl > 0) || depth >= iter)
-      /* we have to add/extend an interval if we either know that
-         the polynomial is positive on the interval (first condition)
-         or the maximal iteration depth has been reached (second condition) */
-      { /* l and u are nl/2^del and nr/2^der exactly, as they must be for the
-         * intervals to contain every x with f(x) >= 0.  A finite end at depth
-         * d is 0, +-2^k or n/2^e with |n| <= 2^(d-2): true of +-[0,1] at
-         * depth 2 and +-[2^j,2^(j+1)] at depth j+3, and halving at most
-         * doubles the numerators over a common denominator; so n is a double
-         * up to the depth DBL_MANT_DIG + 2 at which find_points.c clamps
-         * args->sturm.  The ends at infinity, +-LONG_MAX, become +-2^63,
-         * beyond every x = a/b with |a| <= LONG_MAX. */
-        double l = ldexp((double)nl, -(int)del);
-        double u = ldexp((double)nr, -(int)der);
-
-        if(iptr == &ivlocal[0])
-        { iptr->low = l; iptr->up  = u; iptr++; }
-        else
-        { if((iptr-1)->up == l) /* extend interval */
-          { (iptr-1)->up = u; }
-          else /* new interval */
-          { iptr->low = l; iptr->up  = u; iptr++; }
-        }
-        return;
-      }
-      /* now we must split the interval and evaluate the sturm sequence
-         at the midpoint */
-      { long nm, dem, s0, s1, s2, s, cmid = 0, n;
-
-        if(nl == min)
-        { if(nr == max) { nm = 0; dem = 0; }
-          else { nm = (nr == 0) ? -1 : 2*nr; dem = 0; }
-        }
-        else
-        { if(nr == max) { nm = (nl == 0) ? 1 : 2*nl; dem = 0; }
-          else /* "normal" case */
-          { if(del == der) /* then both are zero */
-            { if(((nl+nr) & 1) == 0) { nm = (nl+nr)>>1; dem = 0; }
-              else { nm = nl+nr; dem = 1; }
-            }
-            else /* here one de* is greater */
-            { /* multiply rather than shift: nl and nr may be negative */
-              if(del > der) { nm = nl + nr*(1L<<(del-der)); dem = del+1; }
-              else { nm = nl*(1L<<(der-del)) + nr; dem = der+1; }
-            }
-          }
-        }
-        s0 = eval_sign(args, sturm[0], sturm_degs[0], nm, dem);
-        s1 = eval_sign(args, sturm[1], sturm_degs[1], nm, dem);
-        if(s0*s1 == -1) { cmid++; }
-        s = (s1 == 0) ? s0 : s1;
-        for(n = 2; n <= k; n++)
-        { s2 = eval_sign(args, sturm[n], sturm_degs[n], nm, dem);
-          if(s2 == -s) { cmid++; s = s2; }
-          else if(s2 != 0) { s = s2; }
-        }
-        /* now recurse */
-        iterate(nl, nm, del, dem, cleft, (s0==0) ? (cmid+1) : cmid,
-                sl, (s0==0) ? -s1 : s0, depth+1);
-        iterate(nm, nr, dem, der, cmid, cright,
-                (s0==0) ? s1 : s0, sr, depth+1);
-      }
-    } /* end iterate() */
-
-    iterate(min, max, 0, 0, count2, count1,
+    iterate(&context, min, max, 0, 0, count2, count1,
             (degree & 1) ? -slcf : slcf, slcf, 0);
-    num_intervals = iptr - &ivlocal[0];
+    num_intervals = context.iptr - &ivlocal[0];
     /* intersect with given intervals, from a copy of them on the heap (a
      * caller may give any number) */
     { ratpoints_interval *local_copy

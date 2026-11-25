@@ -40,11 +40,17 @@ CONFIGS=${CONFIGS:-'64: 128:-DUSE_AVX128 128s:-DUSE_SSE 512:-DUSE_AVX512
   comp1:-DUSE_AVX,-mavx2,-DRATPOINTS_COMPOSITE_MAX=1
   comp1023:-DUSE_AVX,-mavx2,-DRATPOINTS_COMPOSITE_MAX=1023
   noint128:-DUSE_AVX,-mavx2,-DRP_NO_INT128
-  test0:-DUSE_AVX,-mavx2,-DRATPOINTS_TEST_STEP=0.0,-DRATPOINTS_TEST_CALL=0.0:nopart2'}
+  test0:-DUSE_AVX,-mavx2,-DRATPOINTS_TEST_STEP=0.0,-DRATPOINTS_TEST_CALL=0.0:nopart2
+  clang:-DUSE_AVX,-mavx2'}
 
 status=0
 for cfg in $CONFIGS; do
   name=${cfg%%:*}
+  set --
+  if [ "$name" = clang ]
+  then command -v clang > /dev/null 2>&1 || { echo "clang not found; skipping"; continue; }
+       set -- CC=clang
+  fi
   rest=${cfg#*:}
   part2=yes
   case "$rest" in *:nopart2) part2=no; rest=${rest%:nopart2} ;; esac
@@ -63,7 +69,7 @@ for cfg in $CONFIGS; do
   # tuning.mk, if there is one, was measured for the tree's configuration
   # and would be ignored with a warning; leave it out
   echo "== $name: CCFLAGS1='$flags' PRIME_SIZE=$psize"
-  if ! (cd "$dir" && make -s ratpoints CCFLAGS1="$flags" PRIME_SIZE=$psize > make.log 2>&1)
+  if ! (cd "$dir" && make -s ratpoints "$@" CCFLAGS1="$flags" PRIME_SIZE=$psize > make.log 2>&1)
   then echo "build failed, see $dir/make.log"; status=2; continue; fi
   RP="./$dir/ratpoints" ./test4.sh > "test4-$name.out" 2>&1
   ref=testbase4
