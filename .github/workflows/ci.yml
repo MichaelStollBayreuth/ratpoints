@@ -1,0 +1,29 @@
+name: CI
+
+on: [push, pull_request]
+
+jobs:
+  linux-gcc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libgmp-dev
+      - run: make ratpoints test CC=gcc CCFLAGS1=-DUSE_AVX128
+
+  linux-clang:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libgmp-dev
+      - run: make ratpoints test CC=clang CCFLAGS1=-DUSE_AVX128
+
+  macos-clang:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: brew install gmp
+      - run: |
+          gmp_prefix=$(brew --prefix gmp)
+          make ratpoints test CC=/usr/bin/clang \
+            CCFLAGS1="-I${gmp_prefix}/include" \
+            CCFLAGS2="-L${gmp_prefix}/lib -lgmp"
