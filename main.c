@@ -42,7 +42,8 @@
  **************************************************************************/
 
 #define RATPOINTS_VERSION \
-  "This is ratpoints-3.2.0 Copyright (C) 2008,2009,2022,2023,2026 by Michael Stoll.\n\n" \
+  "This is ratpoints-" RATPOINTS_VERSION_STRING \
+  " Copyright (C) 2008,2009,2022,2023,2026 by Michael Stoll.\n\n" \
   "This program comes with ABSOLUTELY NO WARRANTY.\n" \
   "This is free software, and you are welcome to redistribute it under the\n" \
   "terms of the GNU Lesser General Public License version 2.1 or later.\n\n" \

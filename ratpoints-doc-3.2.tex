@@ -1116,6 +1116,12 @@ to be able to override this change.
 
 It is possible to use the ratpoints machinery from within your own programs.
 
+The header file~\texttt{ratpoints.h} defines
+\texttt{RATPOINTS\_VERSION\_MAJOR}, \texttt{RATPOINTS\_VERSION\_MINOR},
+and~\texttt{RATPOINTS\_VERSION\_PATCH} as the major, minor, and patch numbers
+of the release, and~\texttt{RATPOINTS\_VERSION\_STRING} as their dotted string.
+These describe the header used at compile time.
+
 The library \texttt{libratpoints.a} provides the following functions.
 
 \begin{verbatim}
