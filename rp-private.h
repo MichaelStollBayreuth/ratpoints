@@ -621,4 +621,4 @@ long _ratpoints_sift0(long b, long w_low, long w_high,
            int process(long, long, const mpz_t, void*, int*), void *info);
 
 /* The following function is provided in sturm.c : */
-long _ratpoints_compute_sturm(ratpoints_args*);
+long _ratpoints_compute_sturm(ratpoints_args*, int poll(void*), void*);
