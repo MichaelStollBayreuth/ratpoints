@@ -42,6 +42,19 @@ static void rp_tables_lock(rp_worker *wk);
 static void rp_tables_unlock(rp_worker *wk);
 static void rp_pool_destroy(ratpoints_args *args);
 
+static int cancelled(rp_cancel *cancel)
+{ if(cancel == NULL) { return(0); }
+  if(!cancel->stopped) { cancel->stopped = cancel->poll(cancel->info) != 0; }
+  return(cancel->stopped);
+}
+
+static int worker_stopped(rp_worker *wk)
+{ if(!wk->quit && ((wk->stop != NULL && RP_RELAXED(wk->stop))
+                    || cancelled(wk->cancel)))
+  { wk->quit = 1; }
+  return(wk->quit);
+}
+
 /* defines
 
    static const int squares[RATPOINTS_NUM_PRIMES+1][RATPOINTS_MAX_PRIME];
@@ -3196,6 +3209,7 @@ static int worker_init(rp_worker *wk, ratpoints_args *args, mpz_t *work,
   wk->compute_bc = 0; wk->stage3_filled = 0; wk->quit = 0;
   wk->iv = NULL; /* set for each block (run_block) */
   wk->cq = NULL; /* so is this */
+  wk->cancel = NULL;
   /* pool, slot and stop are the pool's business, set once when it is made */
   return(wk->survivors_na != NULL);
 }
@@ -3516,7 +3530,6 @@ long sift(long b, rp_worker *wk, const rp_num_class *cls, long *bp_list,
   ratpoints_args *args = wk->args;
   ratpoints_sieve_entry **sieve_list
     = (ratpoints_sieve_entry **)args->sieve_list;
-  int *quit = &wk->quit;
   /* typedef struct { long p; long offset; ratpoints_bit_array *ptr;
                      ratpoints_bit_array *start; ratpoints_bit_array *end; }
              sieve_spec; */
@@ -3676,8 +3689,7 @@ long sift(long b, rp_worker *wk, const rp_num_class *cls, long *bp_list,
             /* a thread of a pool also stops when the calling thread has
              * stopped the search (see run_threaded), and looks after every
              * call of the sieve: its next point may be far off */
-            if(wk->stop != NULL && RP_RELAXED(wk->stop)) { *quit = 1; }
-            if(*quit) { RP_SIFT_TOC(t_sift); return(total); }
+            if(worker_stopped(wk)) { RP_SIFT_TOC(t_sift); return(total); }
       } } }
   } }
 
@@ -4018,7 +4030,7 @@ static long run_block(rp_run *run, rp_worker *wk, long i,
         if(EXT0(cl->bits))
         { fill_bp_list(bb, cl->k, bp_list, wk);
           total += sift(bb, wk, cl, &bp_list[0], process, info);
-          if(wk->quit) { return(total); }
+          if(worker_stopped(wk)) { return(total); }
         }
 #ifdef DEBUG
         else { printf("\nb = %ld: excluded mod 64\n", bb); fflush(NULL); }
@@ -4047,7 +4059,7 @@ static long run_block(rp_run *run, rp_worker *wk, long i,
           if(flag)
           { fill_bp_list(bb, cl->k, bp_list, wk);
             total += sift(bb, wk, cl, &bp_list[0], process, info);
-            if(wk->quit) { return(total); }
+            if(worker_stopped(wk)) { return(total); }
           }
         }
 #ifdef DEBUG
@@ -4134,7 +4146,7 @@ static long run_block(rp_run *run, rp_worker *wk, long i,
                          == 1))
             { fill_bp_list(b, cl->k, bp_list, wk);
               total += sift(b, wk, cl, &bp_list[0], process, info);
-              if(wk->quit) { return(total); }
+              if(worker_stopped(wk)) { return(total); }
             }
 #ifdef DEBUG
             else
@@ -4158,7 +4170,7 @@ static long run_block(rp_run *run, rp_worker *wk, long i,
         if(EXT0(cl->bits))
         { fill_bp_list(b, cl->k, bp_list, wk);
           total += sift(b, wk, cl, &bp_list[0], process, info);
-          if(wk->quit) { return(total); }
+          if(worker_stopped(wk)) { return(total); }
         }
 #ifdef DEBUG
         else { printf("\nb = %ld: excluded mod 64\n", b); fflush(NULL); }
@@ -4638,11 +4650,18 @@ static int coeffs_init(rp_coeffs *rc, long degree)
 
 static long find_points_work_1(ratpoints_args *args,
                  int process(long, long, const mpz_t, void*, int*), void *info,
-                 const rp_coeffs *rc);
+                 const rp_coeffs *rc, rp_cancel *cancel);
 
 long find_points_work(ratpoints_args *args,
                  int process(long, long, const mpz_t, void*, int*), void *info)
-{
+{ return(find_points_work_cancel(args, process, info, NULL, NULL)); }
+
+long find_points_work_cancel(ratpoints_args *args,
+                 int process(long, long, const mpz_t, void*, int*), void *info,
+                 int poll(void*), void *cancel_info)
+{ rp_cancel state = {poll, cancel_info, 0};
+  rp_cancel *cancel = poll != NULL ? &state : NULL;
+
   /* The input fields of args stay what the caller set them to.  The search
    * normalises them and, where they say "choose", works with its choice in
    * them; a caller that fills args once and then loops over curves must
@@ -4676,7 +4695,7 @@ long find_points_work(ratpoints_args *args,
   if(args->degree < 0 || args->degree > RATPOINTS_MAX_DEGREE)
   { return(RATPOINTS_BAD_ARGS); }
   if(!coeffs_init(&rc, args->degree)) { return(RATPOINTS_NO_MEMORY); }
-  result = find_points_work_1(args, process, info, &rc);
+  result = find_points_work_1(args, process, info, &rc, cancel);
   coeffs_clear(&rc);
   args->b_low = b_low; args->b_high = b_high;
   args->sp1 = sp1; args->sp2 = sp2;
@@ -4704,7 +4723,7 @@ static unsigned long coeff_bits(mpz_t *c, long degree)
 
 static long find_points_work_1(ratpoints_args *args,
                  int process(long, long, const mpz_t, void*, int*), void *info,
-                 const rp_coeffs *rc)
+                 const rp_coeffs *rc, rp_cancel *cancel)
 {
   long total = 0;       /* total counts the points */
   int quit = 0;         /* for the points at infinity; the sieve has wk.quit */
@@ -5287,6 +5306,7 @@ static long find_points_work_1(ratpoints_args *args,
     if(!worker_init(&wk, args, args->work, (check_spec *)args->stage3_list))
     { return(RATPOINTS_NO_MEMORY); }
     wk.pool = NULL; wk.slot = NULL; wk.stop = NULL; /* this thread sieves */
+    wk.cancel = cancel;
     /* the row shifts of the numerator classes, now that the primes are
      * known */
     class_offsets(&cls[0], sieve_list, args->sp3_max, &offsets[0]);
@@ -5298,7 +5318,7 @@ static long find_points_work_1(ratpoints_args *args,
                   divisors, use_c_long, use_c_long ? c_long[degree] : 0, work[0],
                   modular))
     { run_clear(&run); worker_clear(&wk); return(RATPOINTS_NO_MEMORY); }
-    { rp_pool *pool = rp_pool_for(args); /* the threads, when asked for, */
+    { rp_pool *pool = cancel == NULL ? rp_pool_for(args) : NULL;
 
       /* each with its survivors array: when one cannot be had, the calling
        * thread sieves alone, as when the threads cannot be created */
@@ -5316,7 +5336,7 @@ static long find_points_work_1(ratpoints_args *args,
           total += run_block(&run, &wk, i, process, info);
           worker_stat(&wk, &st);
           run_fold(&run, &st);
-          if(wk.quit) { break; }
+          if(worker_stopped(&wk)) { break; }
         }
       }
     }
@@ -5377,7 +5397,7 @@ static long find_points_work_1(ratpoints_args *args,
   printf("\nfind_points_work: done. total = %ld.\n", total); fflush(NULL);
 #endif
 
-  return(total);
+  return(cancel != NULL && cancel->stopped ? RATPOINTS_CANCELLED : total);
 }
 
 /**************************************************************************

@@ -256,7 +256,7 @@ TEMPFILES = sift.o init.o sturm.o find_points.o \
             rptest-high-many.out rptest-degrees.out config.stamp build.stamp \
             sift-debug.o find_points-debug.o main.o test2.out \
             test3.out rptest-once.out rptest-once2.out rptest-once3.out \
-            test4.out testapi.out testinit.out test4-*.out \
+            test4.out testapi.out testcancel.out testinit.out test4-*.out \
             rptest-t2.out rptest-t5.out rptest-many-t3.out \
             rptest-degrees-t4.out test3-t3.out rptest-threads-*.out
 
@@ -433,6 +433,7 @@ test4: ratpoints testbase4 test4.sh
 testapi: rpapi testbase-api
 	./rpapi > testapi.out 2>&1
 	cmp -s testbase-api testapi.out || ${FAIL}
+	@./rpapi cancel > testcancel.out 2>&1 || { cat testcancel.out; exit 1; }
 
 # The sieve tables of init.c, every prime and every class of the
 # denominator, against a direct evaluation of their definition (see

@@ -502,6 +502,8 @@ typedef struct { mpz_t *cof; long degree; long height;
                                      search itself, or by a sieving thread
                                      for the points of a block */
 
+#define RATPOINTS_CANCELLED (-5) /* the cancellation callback stopped the search */
+
 /* Function prototypes */
 long find_points(ratpoints_args*,
                  int proc(long, long, const mpz_t, void*, int*), void*);
@@ -510,5 +512,12 @@ void find_points_init(ratpoints_args*);
 
 long find_points_work(ratpoints_args*,
                       int proc(long, long, const mpz_t, void*, int*), void*);
+
+/* As find_points_work, with an optional cancellation callback and its info.
+ * A non-zero return stops the search with RATPOINTS_CANCELLED.
+ * With a callback, the search runs on the calling thread only. */
+long find_points_work_cancel(ratpoints_args*,
+                      int proc(long, long, const mpz_t, void*, int*), void*,
+                      int cancel(void*), void*);
 
 void find_points_clear(ratpoints_args*);

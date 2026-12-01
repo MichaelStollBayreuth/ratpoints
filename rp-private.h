@@ -554,6 +554,8 @@ typedef struct ratpoints_sieve_entry_s
           ratpoints_bit_array* sieve[RATPOINTS_MAX_PRIME_EVEN]; }
         ratpoints_sieve_entry;
 
+typedef struct { int (*poll)(void*); void *info; int stopped; } rp_cancel;
+
 /* The state of one sieving thread.  Everything the path from a denominator
  * to its points writes is here, so that several of them can sieve the same
  * curve at once from one ratpoints_args and one list of search intervals
@@ -585,6 +587,7 @@ typedef struct { ratpoints_args *args; const struct rp_intervals_s *iv;
                  long dec;
                  int compute_bc; int stage3_filled; int quit;
                  void *pool; void *slot; const int *stop;
+                 rp_cancel *cancel;
                  const unsigned long *cq; }
         rp_worker;
 

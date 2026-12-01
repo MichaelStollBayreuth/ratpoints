@@ -1129,6 +1129,10 @@ long find_points_work(ratpoints_args*,
                       int proc(long, long, const mpz_t, void*, int*),
                       void*);
 
+long find_points_work_cancel(ratpoints_args*,
+                      int proc(long, long, const mpz_t, void*, int*),
+                      void*, int cancel(void*), void*);
+
 void find_points_clear(ratpoints_args*);
 \end{verbatim}
 
@@ -1361,6 +1365,23 @@ cannot get the memory for that, the search fails with the return value
 \texttt{RATPOINTS\_NO\_MEMORY} rather than deliver fewer points than it
 found, unless \texttt{*quit} stops it before the first point that could
 not be kept.
+
+To stop a search even when it finds no points, use
+\texttt{find\_points\_work\_cancel} between \texttt{find\_points\_init}
+and \texttt{find\_points\_clear}.
+Its first three arguments are those of \texttt{find\_points\_work};
+the last two are a callback \verb+int cancel(void *info)+ and its info pointer.
+A non-zero callback result stops the search with \texttt{RATPOINTS\_CANCELLED};
+points already delivered are valid, but the search is incomplete.
+Stopping through \texttt{proc}'s \texttt{*quit} still returns the point count.
+With a callback, the search runs on the calling thread only;
+a null callback keeps the usual threading behaviour.
+Polling uses the existing stop checks between sieve stretches and denominators.
+Setup, a sieve stretch, or an individual gmp operation can delay cancellation.
+The callback must return normally so that the search can free its memory.
+Reusable buffers stay allocated until \texttt{find\_points\_clear}.
+The \texttt{ratpoints\_args} structure and the existing functions are unchanged
+from version~3.2.0, so existing programs need not be recompiled.
 
 \texttt{RATPOINTS\_NO\_MEMORY} is also returned when the search cannot get
 the memory for its sieving tables or its arrays; the points delivered
