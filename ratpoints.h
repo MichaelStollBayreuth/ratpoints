@@ -515,7 +515,7 @@ long find_points_work(ratpoints_args*,
 
 /* As find_points_work, with an optional cancellation callback and its info.
  * A non-zero return stops the search with RATPOINTS_CANCELLED.
- * With a callback, the search runs on the calling thread only. */
+ * Both callbacks run on the calling thread, also with several sieve threads. */
 long find_points_work_cancel(ratpoints_args*,
                       int proc(long, long, const mpz_t, void*, int*), void*,
                       int cancel(void*), void*);

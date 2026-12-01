@@ -1375,11 +1375,15 @@ the last two are a callback \verb+int cancel(void *info)+ and its info pointer.
 A non-zero callback result stops the search with \texttt{RATPOINTS\_CANCELLED};
 points already delivered are valid, but the search is incomplete.
 Stopping through \texttt{proc}'s \texttt{*quit} still returns the point count.
-With a callback, the search runs on the calling thread only;
-a null callback keeps the usual threading behavior.
-The callback is called after every stretch of the sieve and after every
-denominator, which is several million times per second in a typical search,
-so it should do no more than read a flag.
+Both callbacks run on the calling thread, also with several sieve threads.
+On one thread, the callback is called after every stretch of the sieve and
+after every denominator, which is several million times per second in a
+typical search, so it should do no more than read a flag.
+With several sieve threads, it is called after each point is delivered and
+about every $10$ milliseconds while waiting for points.
+On cancellation it tells the workers to stop, then waits for them to leave
+the search before returning.
+A null callback keeps the usual search behavior.
 Setup, a sieve stretch, or an individual gmp operation can delay cancellation.
 The callback must return normally so that the search can free its memory.
 Reusable buffers stay allocated until \texttt{find\_points\_clear}.
