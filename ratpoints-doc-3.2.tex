@@ -173,13 +173,17 @@ On Linux and macOS, the shared library can be built separately:
 > make shared
 \end{verbatim}
 On Linux, this builds \texttt{libratpoints.so.\rpversion} from position-independent
-objects, with SONAME \texttt{libratpoints.so.3} and the links
-\texttt{libratpoints.so.3} and \texttt{libratpoints.so}.
-On macOS, it builds \texttt{libratpoints.3.dylib}, with install name
-\texttt{\$\{PREFIX\}/lib/libratpoints.3.dylib}, compatibility version 3,
+objects, with SONAME \texttt{libratpoints.so.3.2} and the links
+\texttt{libratpoints.so.3.2} and \texttt{libratpoints.so}.
+On macOS, it builds \texttt{libratpoints.3.2.dylib}, with install name
+under the installation prefix, compatibility version 3.2,
 current version \rpversion, and the link \texttt{libratpoints.dylib}.
-The major version number identifies the ABI. The programs built by default
-use the static library.
+The major and minor version numbers identify the ABI.
+A patch release leaves \texttt{ratpoints\_args}, including its private fields,
+and the function signatures unchanged.
+A program must be linked again for a new minor version, even if the interface
+has not changed.
+The programs built by default use the static library.
 \texttt{make testshared} runs \texttt{test4} and the library interface tests
 against the shared library.
 
@@ -586,8 +590,8 @@ on your system.
 > sudo make install
 \end{verbatim}
 
-The executable is copied to \texttt{/usr/local/bin/}, the static and shared
-libraries (with the shared library links) to \texttt{/usr/local/lib/},
+The executable is copied to \texttt{/usr/local/bin/}, the static library
+to \texttt{/usr/local/lib/},
 and the header file to
 \texttt{/usr/local/include/}. You can change the \texttt{/usr/local} prefix
 via
@@ -601,13 +605,17 @@ For a staged installation, \texttt{DESTDIR} is prepended to the prefix:
 \begin{verbatim}
 > make install DESTDIR=/path/to/staging PREFIX=/usr/local
 \end{verbatim}
-The shared library is built by \texttt{make install-lib} and
-\texttt{make install} on Linux and macOS.
-On Linux, the directory containing the shared library must be in the
-dynamic linker's search path; for a local installation, it can be given
-in \texttt{LD\_LIBRARY\_PATH}.
-On macOS, installation sets the library's install name to
-\texttt{\$\{PREFIX\}/lib/libratpoints.3.dylib}, without \texttt{DESTDIR}.
+On Linux and macOS, the shared library, its links and the header file can
+be installed separately:
+\begin{verbatim}
+> sudo make install-shared
+\end{verbatim}
+The same prefix and staging options apply.
+On Linux, after installing the shared library in a directory configured for
+the system loader, run \texttt{ldconfig} as administrator; otherwise configure
+the loader path or use \texttt{LD\_LIBRARY\_PATH}.
+On macOS, installation sets the library's install name under the chosen
+prefix, without \texttt{DESTDIR}.
 \texttt{DYLD\_LIBRARY\_PATH} can be used to load it from another directory.
 
 \subsection{Debugging}

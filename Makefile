@@ -25,6 +25,7 @@
 # The main targets are
 #   all         the library, the program and this documentation
 #   shared      the shared library (Linux and macOS)
+#   install-shared  install the shared library, its links and the header
 #   testshared  test4 and testapi linked to the shared library
 #   test        test1, test1once, test1many, testdegrees, test2, test3,
 #               test4, testapi, testinit, testmaxdegree and timing (see
@@ -96,17 +97,18 @@
 # Having the larger table costs nothing when it is not used.
 PRIME_SIZE = 8
 VERSION = 3.2.0
+ABI = $(basename ${VERSION})
 SYSTEM := $(shell uname -s)
 ifeq (${SYSTEM},Darwin)
-SONAME = libratpoints.$(firstword $(subst ., ,${VERSION})).dylib
+SONAME = libratpoints.${ABI}.dylib
 SHARED_LIBRARY = ${SONAME}
 SHARED_LINK = libratpoints.dylib
 SHARED_FLAGS = -dynamiclib -Wl,-install_name,${PREFIX}/lib/${SONAME} \
-               -Wl,-compatibility_version,$(firstword $(subst ., ,${VERSION})) \
+               -Wl,-compatibility_version,${ABI} \
                -Wl,-current_version,${VERSION}
 SHARED_PATH_VAR = DYLD_LIBRARY_PATH
 else
-SONAME = libratpoints.so.$(firstword $(subst ., ,${VERSION}))
+SONAME = libratpoints.so.${ABI}
 SHARED_LIBRARY = libratpoints.so.${VERSION}
 SHARED_LINK = libratpoints.so
 SHARED_FLAGS = -shared -Wl,-soname,${SONAME}
@@ -466,7 +468,7 @@ testshared: ${SHARED_LINK} main.c rpapi.c ratpoints.h build.stamp \
             test4.sh testbase4 testbase-api
 	${CC} main.c -o ratpoints-shared ${CCFLAGS_0} ${CCFLAGS2} \
 	      -L. -lratpoints -lm ${CCFLAGS}
-	${CC} rpapi.c -o rpapi-shared ${CCFLAGS_0} ${CCFLAGS2} \
+	${CC} rpapi.c -o rpapi-shared -DRATPOINTS_TEST_SHARED ${CCFLAGS_0} ${CCFLAGS2} \
 	      -L. -lratpoints -lm ${CCFLAGS}
 ifeq (${SYSTEM},Darwin)
 # Starting the system shell would discard DYLD_LIBRARY_PATH on macOS.
@@ -577,13 +579,19 @@ install-bin: ratpoints
 	${INSTALL} ratpoints "${DESTDIR}${PREFIX}/bin/"
 	chmod 755 "${DESTDIR}${PREFIX}/bin/ratpoints"
 
-install-lib: ratpoints.h libratpoints.a shared
+install-lib: ratpoints.h libratpoints.a
+	mkdir -p "${DESTDIR}${PREFIX}/include" "${DESTDIR}${PREFIX}/lib"
+	${INSTALL} ratpoints.h "${DESTDIR}${PREFIX}/include/"
+	chmod 644 "${DESTDIR}${PREFIX}/include/ratpoints.h"
+	${INSTALL} libratpoints.a "${DESTDIR}${PREFIX}/lib/"
+	chmod 644 "${DESTDIR}${PREFIX}/lib/libratpoints.a"
+
+install-shared: ratpoints.h shared
 	mkdir -p "${DESTDIR}${PREFIX}/include" "${DESTDIR}${PREFIX}/lib"
 	${INSTALL} ratpoints.h "${DESTDIR}${PREFIX}/include/"
 	chmod 644 "${DESTDIR}${PREFIX}/include/ratpoints.h"
 	${RM} "${DESTDIR}${PREFIX}/lib/${SHARED_LIBRARY}"
-	${INSTALL} libratpoints.a ${SHARED_LIBRARY} "${DESTDIR}${PREFIX}/lib/"
-	chmod 644 "${DESTDIR}${PREFIX}/lib/libratpoints.a"
+	${INSTALL} ${SHARED_LIBRARY} "${DESTDIR}${PREFIX}/lib/"
 	chmod 755 "${DESTDIR}${PREFIX}/lib/${SHARED_LIBRARY}"
 ifeq (${SYSTEM},Darwin)
 	install_name_tool -id "${PREFIX}/lib/${SONAME}" "${DESTDIR}${PREFIX}/lib/${SHARED_LIBRARY}"
@@ -592,7 +600,7 @@ else
 endif
 	ln -sf ${SONAME} "${DESTDIR}${PREFIX}/lib/${SHARED_LINK}"
 
-.PHONY: install install-bin install-lib
+.PHONY: install install-bin install-lib install-shared
 install: install-bin install-lib
 
 # To generate the documentation, run pdflatex twice
@@ -636,7 +644,7 @@ ${SHARED_LIBRARY}: ${PICOBJECTS}
 	${CC} ${SHARED_FLAGS} -o $@ ${PICOBJECTS} \
 	      ${CCFLAGS_0} ${CCFLAGS2} -lm ${CCFLAGS}
 
-${PICOBJECTS}: PICFLAGS = -fPIC
+${PICOBJECTS}: PICFLAGS = -fPIC -fvisibility=hidden
 
 ratpoints: libratpoints.a main.c ratpoints.h build.stamp
 	${CC} main.c -o ratpoints ${CCFLAGS_0} ${CCFLAGS2} ${CCFLAGS3} ${CCFLAGS}
