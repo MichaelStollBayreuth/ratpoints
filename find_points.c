@@ -42,13 +42,13 @@ static void rp_tables_lock(rp_worker *wk);
 static void rp_tables_unlock(rp_worker *wk);
 static void rp_pool_destroy(ratpoints_args *args);
 
-static int cancelled(rp_cancel *cancel)
+static inline RP_ALWAYS_INLINE int cancelled(rp_cancel *cancel)
 { if(cancel == NULL) { return(0); }
   if(!cancel->stopped) { cancel->stopped = cancel->poll(cancel->info) != 0; }
   return(cancel->stopped);
 }
 
-static int worker_stopped(rp_worker *wk)
+static inline RP_ALWAYS_INLINE int worker_stopped(rp_worker *wk)
 { if(!wk->quit && ((wk->stop != NULL && RP_RELAXED(wk->stop))
                     || cancelled(wk->cancel)))
   { wk->quit = 1; }

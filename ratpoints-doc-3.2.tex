@@ -1366,17 +1366,20 @@ cannot get the memory for that, the search fails with the return value
 found, unless \texttt{*quit} stops it before the first point that could
 not be kept.
 
-To stop a search even when it finds no points, use
-\texttt{find\_points\_work\_cancel} between \texttt{find\_points\_init}
-and \texttt{find\_points\_clear}.
+A search that finds no points never calls \texttt{proc}, so that
+\texttt{*quit} cannot stop it. Such a search can be stopped when
+\texttt{find\_points\_work\_cancel} is called in place of
+\texttt{find\_points\_work}.
 Its first three arguments are those of \texttt{find\_points\_work};
 the last two are a callback \verb+int cancel(void *info)+ and its info pointer.
 A non-zero callback result stops the search with \texttt{RATPOINTS\_CANCELLED};
 points already delivered are valid, but the search is incomplete.
 Stopping through \texttt{proc}'s \texttt{*quit} still returns the point count.
 With a callback, the search runs on the calling thread only;
-a null callback keeps the usual threading behaviour.
-Polling uses the existing stop checks between sieve stretches and denominators.
+a null callback keeps the usual threading behavior.
+The callback is called after every stretch of the sieve and after every
+denominator, which is several million times per second in a typical search,
+so it should do no more than read a flag.
 Setup, a sieve stretch, or an individual gmp operation can delay cancellation.
 The callback must return normally so that the search can free its memory.
 Reusable buffers stay allocated until \texttt{find\_points\_clear}.

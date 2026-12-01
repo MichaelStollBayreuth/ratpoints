@@ -433,7 +433,7 @@ test4: ratpoints testbase4 test4.sh
 testapi: rpapi testbase-api
 	./rpapi > testapi.out 2>&1
 	cmp -s testbase-api testapi.out || ${FAIL}
-	@./rpapi cancel > testcancel.out 2>&1 || { cat testcancel.out; exit 1; }
+	@./rpapi cancel > testcancel.out 2>&1 || { cat testcancel.out; ${FAIL}; }
 
 # The sieve tables of init.c, every prime and every class of the
 # denominator, against a direct evaluation of their definition (see
