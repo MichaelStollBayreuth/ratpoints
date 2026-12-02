@@ -27,6 +27,18 @@
  * with changes by Bill Allombert, Dec 29, 2021                        *
  ***********************************************************************/
 
+/* The release described by this header. */
+#define RATPOINTS_VERSION_MAJOR 3
+#define RATPOINTS_VERSION_MINOR 2
+#define RATPOINTS_VERSION_PATCH 0
+
+#define RATPOINTS_STRINGIFY_(x) #x
+#define RATPOINTS_STRINGIFY(x) RATPOINTS_STRINGIFY_(x)
+#define RATPOINTS_VERSION_STRING \
+  RATPOINTS_STRINGIFY(RATPOINTS_VERSION_MAJOR) "." \
+  RATPOINTS_STRINGIFY(RATPOINTS_VERSION_MINOR) "." \
+  RATPOINTS_STRINGIFY(RATPOINTS_VERSION_PATCH)
+
 /* Use the GNU multiprecision library. */
 #include <gmp.h>
 
