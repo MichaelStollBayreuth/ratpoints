@@ -3,7 +3,7 @@
 # gcov: builds the sources instrumented and without optimisation in
 # build-coverage/ (from symbolic links, so that the build in the working
 # directory is left alone), runs the tests through that build -- test1,
-# test1many, testdegrees, test1once, test3, test4 and testapi; test2 and
+# test1many, testdegrees, test1once, test3, test4, testapi and rpapi cancel; test2 and
 # timing add nothing but minutes at -O0 -- and prints the summary gcov gives
 # for each source file: the lines executed and the branches taken at least
 # once.  The annotated sources, <file>.c.gcov, are left in build-coverage/
@@ -44,6 +44,7 @@ run test1once3 './rptest -O -dl 0 -du 1000000 -S 100' testbase
 run test3 './test3.sh' testbase3
 run test4 './test4.sh' testbase4
 run testapi './rpapi' testbase-api
+./rpapi cancel > testcancel.out 2>&1 || { cat testcancel.out; fail=1; }
 [ $fail = 0 ] && echo "all tests agree with their references"
 echo
 # gcov names the data after the object: main.c was compiled straight into
