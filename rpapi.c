@@ -237,9 +237,10 @@ static int cancellation_tests(void)
 { static const long empty[] = {-34, 0, 0, 0, 2};
   static const long pyth[] = {1, 0, 1};
   static const long conic[] = {1, 0, 2};
+  static const long hyperbola[] = {-1, 0, 1};
   ratpoints_args args;
   cancel_info ci;
-  long t, narrow, ret, kind, used[3], n;
+  long t, narrow, ret, kind, used[3], n, stop_at;
   clock_t start, elapsed;
   gmp_randstate_t random;
   mpz_t high[STURM_DEGREE+1];
@@ -272,6 +273,22 @@ static int cancellation_tests(void)
       return(1);
     }
   }
+
+  curve(&args, 2, hyperbola, 10);
+  find_points_init(&args);
+  for(stop_at = 1; ; stop_at++)
+  { curve(&args, 2, hyperbola, 10);
+    ci.calls = 0; ci.stop_at = stop_at; ci.wrong_thread = 0; seen = 0;
+    ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
+    if(ret != RATPOINTS_CANCELLED) { break; }
+    if(ci.calls != stop_at || ci.wrong_thread)
+    { fprintf(stderr, "Sturm cancellation failed (stop_at %ld)\n", stop_at);
+      find_points_clear(&args); return(1);
+    }
+  }
+  find_points_clear(&args);
+  if(ret <= 0 || ret != seen || ci.calls >= stop_at || ci.wrong_thread)
+  { fprintf(stderr, "search after Sturm cancellation failed\n"); return(1); }
 
   /* The Reichardt-Lind curve has no rational point, so only the cancellation
    * callback can stop these searches. */
