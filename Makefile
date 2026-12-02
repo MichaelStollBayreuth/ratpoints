@@ -280,7 +280,7 @@ TEMPFILES = ${LIBOBJECTS} ${PICOBJECTS} \
             sift-debug.o find_points-debug.o main.o test2.out \
             test3.out rptest-once.out rptest-once2.out rptest-once3.out \
             test4.out testapi.out testcancel.out testinit.out test4-*.out \
-            testshared.out testshared-api.out \
+            testshared.out testshared-api.out testshared-cancel.out \
             rptest-t2.out rptest-t5.out rptest-many-t3.out \
             rptest-degrees-t4.out test3-t3.out rptest-threads-*.out
 
@@ -481,6 +481,8 @@ endif
 	cmp -s testbase4 testshared.out || ${FAIL}
 	${SHARED_PATH_VAR}=$$(pwd):$${${SHARED_PATH_VAR}} ./rpapi-shared > testshared-api.out 2>&1
 	cmp -s testbase-api testshared-api.out || ${FAIL}
+	@${SHARED_PATH_VAR}=$$(pwd):$${${SHARED_PATH_VAR}} ./rpapi-shared cancel \
+	  > testshared-cancel.out 2>&1 || { cat testshared-cancel.out; ${FAIL}; }
 
 # The sieve tables of init.c, every prime and every class of the
 # denominator, against a direct evaluation of their definition (see
