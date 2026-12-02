@@ -38,6 +38,9 @@
 #include <float.h>
 #include <limits.h>
 #include <string.h>
+#ifndef RATPOINTS_NO_THREADS
+#include <pthread.h>
+#endif
 #include "ratpoints.h"
 
 /* the largest degree searched here; domain has room for the region the
@@ -203,13 +206,29 @@ static void top_window(ratpoints_args *args)
 static void report(const char *what, long ret)
 { printf("%-56s %4ld  (%ld seen)\n", what, ret, seen); seen = 0; }
 
-typedef struct { long calls; long stop_at; } cancel_info;
+typedef struct { long calls; long stop_at; int wrong_thread;
+#ifndef RATPOINTS_NO_THREADS
+                 pthread_t caller;
+#endif
+               } cancel_info;
 
 static int cancel(void *info)
 { cancel_info *ci = info;
 
+#ifndef RATPOINTS_NO_THREADS
+  if(!pthread_equal(pthread_self(), ci->caller)) { ci->wrong_thread = 1; }
+#endif
   ci->calls++;
   return(ci->calls >= ci->stop_at);
+}
+
+static int stop_at_denominator(long a, long b, const mpz_t y, void *info, int *quit)
+{ seen++;
+  if(b >= stop_b)
+  { if(info == NULL) { *quit = 1; }
+    else { ((cancel_info *)info)->stop_at = 0; }
+  }
+  return(1);
 }
 
 /* The Reichardt-Lind curve has no rational point, so only the cancellation
@@ -217,33 +236,60 @@ static int cancel(void *info)
 static int cancellation_tests(void)
 { static const long empty[] = {-34, 0, 0, 0, 2};
   static const long pyth[] = {1, 0, 1};
+  static const long conic[] = {1, 0, 2};
   ratpoints_args args;
   cancel_info ci;
-  long narrow, ret;
+  long t, narrow, ret, kind, used[3];
 
-  for(narrow = 0; narrow <= 1; narrow++)
-  { curve(&args, 4, empty, narrow ? 1000000000000L : 1000000000);
-    args.sturm = -1;
-    if(narrow) { args.b_high = 1; args.array_size = LONG_MAX; }
-    ci.calls = 0; ci.stop_at = 12; seen = 0;
-    find_points_init(&args);
-    ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
-    if(ret != RATPOINTS_CANCELLED || seen != 0 || ci.calls != 12)
-    { fprintf(stderr, "cancellation failed (narrow %ld)\n", narrow);
-      find_points_clear(&args); return(1);
+#ifndef RATPOINTS_NO_THREADS
+  ci.caller = pthread_self();
+#endif
+  for(t = 1; t <= 3; t += 2)
+  { for(narrow = 0; narrow <= 1; narrow++)
+    { curve(&args, 4, empty, narrow ? 1000000000000L : 1000000000);
+      args.num_threads = t; args.sturm = -1;
+      if(narrow) { args.b_high = 1; args.array_size = LONG_MAX; }
+      ci.calls = 0; ci.stop_at = 12; ci.wrong_thread = 0; seen = 0;
+      find_points_init(&args);
+      ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
+      if(ret != RATPOINTS_CANCELLED || seen != 0 || ci.calls != 12
+           || ci.wrong_thread)
+      { fprintf(stderr, "cancellation failed (narrow %ld)\n", narrow);
+        find_points_clear(&args); return(1);
+      }
+      curve(&args, 2, pyth, 10); args.num_threads = t;
+      ci.calls = 0; ci.stop_at = LONG_MAX; seen = 0;
+      ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
+      if(ret != 12 || seen != 12 || ci.calls == 0 || ci.wrong_thread)
+      { fprintf(stderr, "search after cancellation failed\n");
+        find_points_clear(&args); return(1);
+      }
+      curve(&args, 2, conic, 10); args.num_threads = t; seen = 0;
+      args.flags = RATPOINTS_NO_REVERSE;
+      ret = find_points_work_cancel(&args, stop, NULL, cancel, &ci);
+      find_points_clear(&args);
+      if(ret != 1 || seen != 1 || ci.wrong_thread)
+      { fprintf(stderr, "point callback quit changed\n"); return(1); }
     }
-    curve(&args, 2, pyth, 10);
-    ci.calls = 0; ci.stop_at = LONG_MAX; seen = 0;
-    ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
-    if(ret != 12 || seen != 12 || ci.calls == 0)
-    { fprintf(stderr, "search after cancellation failed\n");
-      find_points_clear(&args); return(1);
+    for(kind = 0; kind < 2; kind++)
+    { curve(&args, 2, pyth, 50000); args.num_threads = t;
+      args.survivors_per_word = 0.003; args.sp2_extra = 11; args.sp2_u0 = 1.6e6;
+      args.cost_table = 38.0; args.adapt = 2; args.sp3_per_denom = 0.013;
+      stop_b = 4166; seen = 0;
+      ci.calls = 0; ci.stop_at = LONG_MAX; ci.wrong_thread = 0;
+      find_points_init(&args);
+      ret = kind ? find_points_work_cancel(&args, stop_at_denominator, &ci, cancel, &ci)
+                 : find_points_work(&args, stop_at_denominator, NULL);
+      if(!kind)
+      { used[0] = args.sp1_used; used[1] = args.sp2_used; used[2] = args.sp3_used; }
+      else if(ret != RATPOINTS_CANCELLED || seen == 0 || ci.wrong_thread
+                || used[0] != args.sp1_used || used[1] != args.sp2_used
+                || used[2] != args.sp3_used)
+      { fprintf(stderr, "cancelled sieve statistics differ (%ld threads)\n", t);
+        find_points_clear(&args); return(1);
+      }
+      find_points_clear(&args);
     }
-    curve(&args, 2, pyth, 10); seen = 0;
-    ret = find_points_work_cancel(&args, stop, NULL, cancel, &ci);
-    find_points_clear(&args);
-    if(ret != 1 || seen != 1)
-    { fprintf(stderr, "point callback quit changed\n"); return(1); }
   }
   return(0);
 }

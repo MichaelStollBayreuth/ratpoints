@@ -4249,6 +4249,7 @@ static void run_fold(rp_run *run, const rp_blockstat *st)
 
 #if RP_THREADS
 #include <pthread.h>
+#include <time.h>
 #include <unistd.h>
 
 /* A point as the sieve handed it to the collector: the arguments of the
@@ -4535,7 +4536,7 @@ static int rp_pool_arrays(rp_pool *pool, ratpoints_args *args)
  * nothing of the run is used after this returns. */
 static long run_threaded(rp_run *run, rp_pool *pool,
                          int process(long, long, const mpz_t, void*, int*),
-                         void *info, int *quit)
+                         void *info, int *quit, rp_cancel *cancel)
 { long total = 0, i, t, stopped = -1;
   int failed = 0;
 
@@ -4562,12 +4563,15 @@ static long run_threaded(rp_run *run, rp_pool *pool,
     for(;;)
     { long n = RP_ACQUIRE(&slot->npts);
 
+      if(cancelled(cancel)) { *quit = 1; break; }
+
       for( ; k < n && !*quit; k++, m++)
       { rp_point *pt;
 
         if(m == RP_CHUNK_MIN << j) { j++; m = 0; }
         pt = &slot->chunk[j][m];
         total += process(pt->x, pt->z, pt->y, info, quit);
+        if(!*quit && cancelled(cancel)) { *quit = 1; }
       }
       if(*quit || done) { break; }
       /* Every point stored so far is delivered: wait for the next one, or
@@ -4578,7 +4582,18 @@ static long run_threaded(rp_run *run, rp_pool *pool,
       pthread_mutex_lock(&pool->lock);
       RP_SEQ_STORE(&slot->waiting, 1);
       while(!slot->done && RP_SEQ_LOAD(&slot->npts) == k)
-      { pthread_cond_wait(&pool->cv_emit, &pool->lock); }
+      { if(cancel != NULL)
+        { struct timespec until;
+
+          clock_gettime(CLOCK_REALTIME, &until);
+          until.tv_nsec += 10000000;
+          if(until.tv_nsec >= 1000000000)
+          { until.tv_sec++; until.tv_nsec -= 1000000000; }
+          pthread_cond_timedwait(&pool->cv_emit, &pool->lock, &until);
+          break;
+        }
+        pthread_cond_wait(&pool->cv_emit, &pool->lock);
+      }
       RP_PUBLISH(&slot->waiting, 0);
       done = slot->done; /* and then the count is final */
       pthread_mutex_unlock(&pool->lock);
@@ -4599,9 +4614,10 @@ static long run_threaded(rp_run *run, rp_pool *pool,
   { pthread_cond_wait(&pool->cv_emit, &pool->lock); }
   pool->run = NULL;
   pthread_mutex_unlock(&pool->lock);
-  /* the thread of the block process() stopped in has left it, and its
-   * report is complete */
-  if(stopped >= 0) { run_fold(run, &pool->slots[stopped % RP_POOL_SLOTS].st); }
+  /* A started block has its report now; a block cancelled before its
+   * thread started it has none. */
+  if(stopped >= 0 && pool->slots[stopped % RP_POOL_SLOTS].done)
+  { run_fold(run, &pool->slots[stopped % RP_POOL_SLOTS].st); }
   for(t = 0; t < pool->nthreads; t++) { worker_clear(&pool->workers[t]); }
   return(failed ? RATPOINTS_NO_MEMORY : total);
 }
@@ -4618,8 +4634,10 @@ static int rp_pool_arrays(rp_pool *pool, ratpoints_args *args)
 { (void)pool; (void)args; return(0); }
 static long run_threaded(rp_run *run, rp_pool *pool,
                          int process(long, long, const mpz_t, void*, int*),
-                         void *info, int *quit)
-{ (void)run; (void)pool; (void)process; (void)info; (void)quit; return(0); }
+                         void *info, int *quit, rp_cancel *cancel)
+{ (void)run; (void)pool; (void)process; (void)info; (void)quit;
+  (void)cancel; return(0);
+}
 
 #endif /* RP_THREADS */
 
@@ -5318,13 +5336,13 @@ static long find_points_work_1(ratpoints_args *args,
                   divisors, use_c_long, use_c_long ? c_long[degree] : 0, work[0],
                   modular))
     { run_clear(&run); worker_clear(&wk); return(RATPOINTS_NO_MEMORY); }
-    { rp_pool *pool = cancel == NULL ? rp_pool_for(args) : NULL;
+    { rp_pool *pool = rp_pool_for(args);
 
       /* each with its survivors array: when one cannot be had, the calling
        * thread sieves alone, as when the threads cannot be created */
       if(pool != NULL && !rp_pool_arrays(pool, args)) { pool = NULL; }
       if(pool != NULL)
-      { long found = run_threaded(&run, pool, process, info, &quit);
+      { long found = run_threaded(&run, pool, process, info, &quit, cancel);
 
         if(found < 0) { run_clear(&run); worker_clear(&wk); return(found); }
         total += found;
