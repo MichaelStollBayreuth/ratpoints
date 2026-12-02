@@ -35,6 +35,7 @@ check rptest-many-t4 testbase-many
 "$dir/rptest-degrees" -t 3 > "$dir/rptest-degrees-t3.out" 2> "$dir/rptest-degrees-t3.log"
 check rptest-degrees-t3 testbase-degrees
 "$dir/rpapi" > "$dir/rpapi.out" 2> "$dir/rpapi.log"
+"$dir/rpapi" cancel >> "$dir/rpapi.out" 2>> "$dir/rpapi.log" || status=1
 check rpapi testbase-api
 RP="./$dir/ratpoints" RPOPTS='-t 3' ./test4.sh > "$dir/test4-t3.out" 2> "$dir/test4-t3.log"
 check test4-t3 testbase4

@@ -37,6 +37,7 @@
 #include <math.h>
 #include <float.h>
 #include <limits.h>
+#include <string.h>
 #include "ratpoints.h"
 
 /* the largest degree searched here; domain has room for the region the
@@ -202,7 +203,52 @@ static void top_window(ratpoints_args *args)
 static void report(const char *what, long ret)
 { printf("%-56s %4ld  (%ld seen)\n", what, ret, seen); seen = 0; }
 
-int main(void)
+typedef struct { long calls; long stop_at; } cancel_info;
+
+static int cancel(void *info)
+{ cancel_info *ci = info;
+
+  ci->calls++;
+  return(ci->calls >= ci->stop_at);
+}
+
+/* The Reichardt-Lind curve has no rational point, so only the cancellation
+ * callback can stop these searches. */
+static int cancellation_tests(void)
+{ static const long empty[] = {-34, 0, 0, 0, 2};
+  static const long pyth[] = {1, 0, 1};
+  ratpoints_args args;
+  cancel_info ci;
+  long narrow, ret;
+
+  for(narrow = 0; narrow <= 1; narrow++)
+  { curve(&args, 4, empty, narrow ? 1000000000000L : 1000000000);
+    args.sturm = -1;
+    if(narrow) { args.b_high = 1; args.array_size = LONG_MAX; }
+    ci.calls = 0; ci.stop_at = 12; seen = 0;
+    find_points_init(&args);
+    ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
+    if(ret != RATPOINTS_CANCELLED || seen != 0 || ci.calls != 12)
+    { fprintf(stderr, "cancellation failed (narrow %ld)\n", narrow);
+      find_points_clear(&args); return(1);
+    }
+    curve(&args, 2, pyth, 10);
+    ci.calls = 0; ci.stop_at = LONG_MAX; seen = 0;
+    ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
+    if(ret != 12 || seen != 12 || ci.calls == 0)
+    { fprintf(stderr, "search after cancellation failed\n");
+      find_points_clear(&args); return(1);
+    }
+    curve(&args, 2, pyth, 10); seen = 0;
+    ret = find_points_work_cancel(&args, stop, NULL, cancel, &ci);
+    find_points_clear(&args);
+    if(ret != 1 || seen != 1)
+    { fprintf(stderr, "point callback quit changed\n"); return(1); }
+  }
+  return(0);
+}
+
+int main(int argc, char **argv)
 { ratpoints_args args;
   long n, ret;
   /* y^2 = x^2 + 1: the points at infinity, (0 : +-1 : 1) and the
@@ -215,6 +261,13 @@ int main(void)
   static const long constant[] = {5};
 
   for(n = 0; n <= DEGREE; n++) { mpz_init(c[n]); }
+
+  if(argc == 2 && strcmp(argv[1], "cancel") == 0)
+  { int status = cancellation_tests();
+
+    for(n = 0; n <= DEGREE; n++) { mpz_clear(c[n]); }
+    return(status);
+  }
 
   /* initialise for degree 3 -- the work space then holds a polynomial of
    * degree up to 3 -- and search a conic */

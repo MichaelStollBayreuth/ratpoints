@@ -40,6 +40,7 @@ check test4 testbase4
 RP="./$dir/ratpoints" RPOPTS='-t 3' ./test4.sh > "$dir/test4-t3.out" 2> "$dir/test4-t3.log"
 check test4-t3 testbase4
 "$dir/rpapi" > "$dir/rpapi.out" 2> "$dir/rpapi.log"
+"$dir/rpapi" cancel >> "$dir/rpapi.out" 2>> "$dir/rpapi.log" || status=1
 check rpapi testbase-api
 [ $status = 0 ] && [ -z "$KEEP" ] && rm -rf "$dir"
 exit $status
