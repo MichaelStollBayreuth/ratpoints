@@ -123,7 +123,6 @@ THREADFLAGS = -pthread
 endif
 
 CCFLAGS0 = -Wall -O2 -fomit-frame-pointer -DRATPOINTS_MAX_BITS_IN_PRIME=${PRIME_SIZE} ${THREADFLAGS}
-# For gcc on Apple, may have to add '-fnested-functions' to CCFLAGS0.
 # Add "-DUSE_LONG_IN_PHASE_2" to sieve the survivors of the first stage one
 #  64-bit word at a time instead of a whole bit-array at a time. The first
 #  stage and the scan for survivors stay at the full register width either
