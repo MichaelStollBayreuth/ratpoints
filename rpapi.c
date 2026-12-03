@@ -38,13 +38,14 @@
 #include <float.h>
 #include <limits.h>
 #include <string.h>
+#include <time.h>
 #ifndef RATPOINTS_NO_THREADS
 #include <pthread.h>
 #endif
 #include "ratpoints.h"
 
-/* the largest degree searched here; domain has room for the region the
- * library writes, num_inter + degree intervals, for every search here */
+/* the largest degree of the searches that use c[] and domain[]; domain has
+ * room for the region the library writes, num_inter + degree intervals */
 #define DEGREE 100
 static mpz_t c[DEGREE+1];
 static ratpoints_interval domain[2*DEGREE];
@@ -231,19 +232,66 @@ static int stop_at_denominator(long a, long b, const mpz_t y, void *info, int *q
   return(1);
 }
 
-/* The Reichardt-Lind curve has no rational point, so only the cancellation
- * callback can stop these searches. */
+#define STURM_DEGREE 200
 static int cancellation_tests(void)
 { static const long empty[] = {-34, 0, 0, 0, 2};
   static const long pyth[] = {1, 0, 1};
   static const long conic[] = {1, 0, 2};
+  static const long hyperbola[] = {-1, 0, 1};
   ratpoints_args args;
   cancel_info ci;
-  long t, narrow, ret, kind, used[3];
+  long t, narrow, ret, kind, used[3], n, stop_at;
+  clock_t start, elapsed;
+  gmp_randstate_t random;
+  mpz_t high[STURM_DEGREE+1];
+  ratpoints_interval high_domain[STURM_DEGREE+1];
 
 #ifndef RATPOINTS_NO_THREADS
   ci.caller = pthread_self();
 #endif
+  if(RATPOINTS_MAX_DEGREE >= STURM_DEGREE)
+  { /* Random 64-bit coefficients at degree 200 take about a second in the
+     * Sturm step; an immediate cancellation must not wait for it. */
+    curve(&args, 2, pyth, 1); args.degree = STURM_DEGREE;
+    args.cof = high; args.domain = high_domain;
+    args.flags = RATPOINTS_NO_REVERSE;
+    gmp_randinit_default(random); gmp_randseed_ui(random, 1);
+    for(n = 0; n <= STURM_DEGREE; n++)
+    { mpz_init(high[n]); mpz_urandomb(high[n], random, 64); }
+    gmp_randclear(random);
+    ci.calls = 0; ci.stop_at = 1; ci.wrong_thread = 0; seen = 0;
+    find_points_init(&args);
+    start = clock();
+    ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
+    elapsed = clock() - start;
+    find_points_clear(&args);
+    for(n = 0; n <= STURM_DEGREE; n++) { mpz_clear(high[n]); }
+    if(ret != RATPOINTS_CANCELLED || seen != 0 || ci.calls != 1 || ci.wrong_thread
+       || elapsed > CLOCKS_PER_SEC/4)
+    { fprintf(stderr, "Sturm cancellation failed (%.3f seconds)\n",
+              (double)elapsed/CLOCKS_PER_SEC);
+      return(1);
+    }
+  }
+
+  curve(&args, 2, hyperbola, 10);
+  find_points_init(&args);
+  for(stop_at = 1; ; stop_at++)
+  { curve(&args, 2, hyperbola, 10);
+    ci.calls = 0; ci.stop_at = stop_at; ci.wrong_thread = 0; seen = 0;
+    ret = find_points_work_cancel(&args, count, NULL, cancel, &ci);
+    if(ret != RATPOINTS_CANCELLED) { break; }
+    if(ci.calls != stop_at || ci.wrong_thread)
+    { fprintf(stderr, "Sturm cancellation failed (stop_at %ld)\n", stop_at);
+      find_points_clear(&args); return(1);
+    }
+  }
+  find_points_clear(&args);
+  if(ret <= 0 || ret != seen || ci.calls >= stop_at || ci.wrong_thread)
+  { fprintf(stderr, "search after Sturm cancellation failed\n"); return(1); }
+
+  /* The Reichardt-Lind curve has no rational point, so only the cancellation
+   * callback can stop these searches. */
   for(t = 1; t <= 3; t += 2)
   { for(narrow = 0; narrow <= 1; narrow++)
     { curve(&args, 4, empty, narrow ? 1000000000000L : 1000000000);

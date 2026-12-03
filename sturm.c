@@ -32,7 +32,9 @@
 #include "ratpoints.h"
 
 /**************************************************************************
- * Arguments of _ratpoints_compute_sturm() : (from the args argument)     *
+ * Arguments of _ratpoints_compute_sturm() :                              *
+ *                                                                        *
+ * From the args argument:                                                *
  *                                                                        *
  * + cofs   - points to an array of mpz_t's holding the coefficients of   *
  *            the polynomial                                              *
@@ -52,11 +54,17 @@
  * NOTE: ivlist must be able to store  1 + floor(degree/2)  additional    *
  *       intervals.                                                       *
  *                                                                        *
+ * Further arguments:                                                     *
+ * + poll   - the cancellation callback, NULL for no polling               *
+ * + info   - passed to poll                                              *
+ *                                                                        *
  * Return values :                                                        *
  * + >0 - normal operation, ivlist modified (intersection with positivity *
  *        domain), return value is number of intervals                    *
  * +  0 - polynomial is everywhere negative, ivlist may be changed        *
  * + -1 - polynomial is not squarefree, ivlist unchanged                  *
+ * + RATPOINTS_CANCELLED - the callback stopped the computation, ivlist   *
+ *        unchanged                                                       *
  * + RATPOINTS_NO_MEMORY - no memory for the Sturm sequence or for the    *
  *        copy of ivlist that the intersection is made from, ivlist       *
  *        unchanged                                                       *
@@ -88,7 +96,10 @@ typedef struct { ratpoints_args *args;
                  mpz_t **sturm;
                  long *sturm_degs;
                  ratpoints_interval *ivlocal, *iptr;
-                 long k, iter; } sturm_context;
+                 long k, iter;
+                 int (*poll)(void*);
+                 void *info;
+                 int stopped; } sturm_context;
 
 /* recursive helper function */
 static void iterate(sturm_context *context,
@@ -104,6 +115,9 @@ static void iterate(sturm_context *context,
   long max = (long)(((unsigned long)(-1))>>1);
   long min = -max;
 
+  if(context->stopped) { return; }
+  if(context->poll != NULL && context->poll(context->info))
+  { context->stopped = 1; return; }
   if(cleft == cright && sl < 0) { return; }
   /* here we know the polynomial is negative on the interval */
   if((cleft == cright && sl > 0) || depth >= context->iter)
@@ -160,7 +174,9 @@ static void iterate(sturm_context *context,
     if(s0*s1 == -1) { cmid++; }
     s = (s1 == 0) ? s0 : s1;
     for(n = 2; n <= context->k; n++)
-    { s2 = eval_sign(args, sturm[n], sturm_degs[n], nm, dem);
+    { if(context->poll != NULL && context->poll(context->info))
+      { context->stopped = 1; return; }
+      s2 = eval_sign(args, sturm[n], sturm_degs[n], nm, dem);
       if(s2 == -s) { cmid++; s = s2; }
       else if(s2 != 0) { s = s2; }
     }
@@ -192,7 +208,7 @@ static void clear_sturm(mpz_t *entries, long num_entries, mpz_t **sturm,
   free(entries); free(sturm); free(sturm_degs); free(ivlocal);
 }
 
-long _ratpoints_compute_sturm(ratpoints_args *args)
+long _ratpoints_compute_sturm(ratpoints_args *args, int poll(void*), void *info)
 {
   mpz_t *cofs = args->cof;
   long degree = args->degree;
@@ -240,7 +256,11 @@ long _ratpoints_compute_sturm(ratpoints_args *args)
     for(n = 0; n <= degree - (k-2); n++) { mpz_set(sturm[k][n], sturm[k-2][n]); }
     /* now build linear combination that reduces the degree */
     while(d2 >= d1)
-    { mpz_gcd(work[2], sturm[k-1][d1], sturm[k][d2]);
+    { if(poll != NULL && poll(info))
+      { clear_sturm(entries, num_entries, sturm, sturm_degs, ivlocal);
+        return(RATPOINTS_CANCELLED);
+      }
+      mpz_gcd(work[2], sturm[k-1][d1], sturm[k][d2]);
       mpz_fdiv_q(work[0], sturm[k-1][d1], work[2]);
       mpz_fdiv_q(work[1], sturm[k][d2], work[2]);
       if(mpz_sgn(work[0]) < 0)
@@ -303,7 +323,8 @@ long _ratpoints_compute_sturm(ratpoints_args *args)
   /* Find list of intervals that may contain points */
   /* recall: typedef struct {double low; double up;} ratpoints_interval; */
   { /* into ivlocal[], which holds 1 + floor(degree/2) intervals */
-    sturm_context context = {args, sturm, sturm_degs, ivlocal, ivlocal, k, iter};
+    sturm_context context = {args, sturm, sturm_degs, ivlocal, ivlocal, k, iter,
+                             poll, info, 0};
     long max = (long)(((unsigned long)(-1))>>1);
     long min = -max;
     long num_intervals;
@@ -311,6 +332,10 @@ long _ratpoints_compute_sturm(ratpoints_args *args)
 
     iterate(&context, min, max, 0, 0, count2, count1,
             (degree & 1) ? -slcf : slcf, slcf, 0);
+    if(context.stopped)
+    { clear_sturm(entries, num_entries, sturm, sturm_degs, ivlocal);
+      return(RATPOINTS_CANCELLED);
+    }
     num_intervals = context.iptr - &ivlocal[0];
     /* intersect with given intervals, from a copy of them on the heap (a
      * caller may give any number) */

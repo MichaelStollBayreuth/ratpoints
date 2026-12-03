@@ -5047,8 +5047,9 @@ static long find_points_work_1(ratpoints_args *args,
 
     if(args->flags & RATPOINTS_VERBOSE)
     { printf("Isolate the connected components:\n"); }
-    ret = _ratpoints_compute_sturm(args);
-    if(ret == RATPOINTS_NO_MEMORY) { return(ret); }
+    ret = _ratpoints_compute_sturm(args, cancel != NULL ? cancel->poll : NULL,
+                                  cancel != NULL ? cancel->info : NULL);
+    if(ret == RATPOINTS_NO_MEMORY || ret == RATPOINTS_CANCELLED) { return(ret); }
     if(args->flags & RATPOINTS_VERBOSE)
     { if(ret < 0) { printf("  polynomial is not squarefree ==> stop\n\n"); }
       else

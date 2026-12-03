@@ -1386,6 +1386,8 @@ A non-zero callback result stops the search with \texttt{RATPOINTS\_CANCELLED};
 points already delivered are valid, but the search is incomplete.
 Stopping through \texttt{proc}'s \texttt{*quit} still returns the point count.
 Both callbacks run on the calling thread, also with several sieve threads.
+The cancellation callback is also called during the Sturm step, before each
+step of a polynomial division and while the positivity intervals are refined.
 On one thread, the callback is called after every stretch of the sieve and
 after every denominator, which is several million times per second in a
 typical search, so it should do no more than read a flag.
@@ -1394,7 +1396,8 @@ about every $10$ milliseconds while waiting for points.
 On cancellation it tells the workers to stop, then waits for them to leave
 the search before returning.
 A null callback keeps the usual search behavior.
-Setup, a sieve stretch, or an individual gmp operation can delay cancellation.
+The rest of setup, a division step, a sieve stretch, or an individual gmp
+operation can delay cancellation.
 The callback must return normally so that the search can free its memory.
 Reusable buffers stay allocated until \texttt{find\_points\_clear}.
 The \texttt{ratpoints\_args} structure and the existing functions are unchanged
