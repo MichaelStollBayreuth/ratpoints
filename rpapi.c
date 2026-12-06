@@ -44,6 +44,11 @@
 #endif
 #include "ratpoints.h"
 
+#ifdef RATPOINTS_TEST_SHARED
+/* A client global must not take over the library's internal sieve table. */
+int sieve_init = 0;
+#endif
+
 /* the largest degree of the searches that use c[] and domain[]; domain has
  * room for the region the library writes, num_inter + degree intervals */
 #define DEGREE 100

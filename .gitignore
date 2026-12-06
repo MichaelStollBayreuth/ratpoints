@@ -3,6 +3,10 @@
 *.s
 *.i
 *.a
+/libratpoints.so*
+/libratpoints*.dylib
+/ratpoints-shared
+/rpapi-shared
 /find_points.h
 /init_sieve.h
 /gen_find_points_h

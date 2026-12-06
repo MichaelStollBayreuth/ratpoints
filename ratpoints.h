@@ -516,20 +516,26 @@ typedef struct { mpz_t *cof; long degree; long height;
 
 #define RATPOINTS_CANCELLED (-5) /* the cancellation callback stopped the search */
 
+#if defined(__GNUC__) || defined(__clang__)
+# define RATPOINTS_API __attribute__((visibility("default")))
+#else
+# define RATPOINTS_API
+#endif
+
 /* Function prototypes */
-long find_points(ratpoints_args*,
-                 int proc(long, long, const mpz_t, void*, int*), void*);
+RATPOINTS_API long find_points(ratpoints_args*,
+                              int proc(long, long, const mpz_t, void*, int*), void*);
 
-void find_points_init(ratpoints_args*);
+RATPOINTS_API void find_points_init(ratpoints_args*);
 
-long find_points_work(ratpoints_args*,
-                      int proc(long, long, const mpz_t, void*, int*), void*);
+RATPOINTS_API long find_points_work(ratpoints_args*,
+                                   int proc(long, long, const mpz_t, void*, int*), void*);
 
 /* As find_points_work, with an optional cancellation callback and its info.
  * A non-zero return stops the search with RATPOINTS_CANCELLED.
  * Both callbacks run on the calling thread, also with several sieve threads. */
-long find_points_work_cancel(ratpoints_args*,
-                      int proc(long, long, const mpz_t, void*, int*), void*,
-                      int cancel(void*), void*);
+RATPOINTS_API long find_points_work_cancel(ratpoints_args*,
+                                          int proc(long, long, const mpz_t, void*, int*), void*,
+                                          int cancel(void*), void*);
 
-void find_points_clear(ratpoints_args*);
+RATPOINTS_API void find_points_clear(ratpoints_args*);

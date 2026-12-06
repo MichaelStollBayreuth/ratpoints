@@ -24,6 +24,9 @@
 
 # The main targets are
 #   all         the library, the program and this documentation
+#   shared      the shared library (Linux and macOS)
+#   install-shared  install the shared library, its links and the header
+#   testshared  test4 and testapi linked to the shared library
 #   test        test1, test1once, test1many, testdegrees, test2, test3,
 #               test4, testapi, testinit, testmaxdegree and timing (see
 #               below)
@@ -94,6 +97,23 @@
 # Having the larger table costs nothing when it is not used.
 PRIME_SIZE = 8
 VERSION = 3.2.0
+ABI = $(basename ${VERSION})
+SYSTEM := $(shell uname -s)
+ifeq (${SYSTEM},Darwin)
+SONAME = libratpoints.${ABI}.dylib
+SHARED_LIBRARY = ${SONAME}
+SHARED_LINK = libratpoints.dylib
+SHARED_FLAGS = -dynamiclib -Wl,-install_name,${PREFIX}/lib/${SONAME} \
+               -Wl,-compatibility_version,${ABI} \
+               -Wl,-current_version,${VERSION}
+SHARED_PATH_VAR = DYLD_LIBRARY_PATH
+else
+SONAME = libratpoints.so.${ABI}
+SHARED_LIBRARY = libratpoints.so.${VERSION}
+SHARED_LINK = libratpoints.so
+SHARED_FLAGS = -shared -Wl,-soname,${SONAME}
+SHARED_PATH_VAR = LD_LIBRARY_PATH
+endif
 
 # The height bound for "make testhigh" and "make testhighmany"; see there.
 TESTHEIGHT = 200000
@@ -103,6 +123,7 @@ RM = rm -f
 INSTALL = cp
 
 INSTALL_DIR = /usr/local
+PREFIX = ${INSTALL_DIR}
 
 # -funswitch-loops, the -O3 optimisation that compiles a loop with an
 #  invariant test inside it twice, once per outcome, is deliberately not
@@ -228,7 +249,7 @@ CCFLAGS_0 = ${CCFLAGS_H} ${TUNEFLAGS}
 
 # Further compiler flags for linking
 CCFLAGS2 = -lgmp -lgcc -lc
-CCFLAGS3 = -L. -lratpoints -lm
+CCFLAGS3 = libratpoints.a -lm
 # Further flags that can be added by calling "make CCFLAGS=..."
 CCFLAGS =
 
@@ -246,9 +267,12 @@ DISTFILES = Makefile ratpoints.h rp-private.h primes.h \
             maxdegree.sh \
             bench_init.c bench_check.c tune.sh
 
+LIBOBJECTS = sift.o init.o sturm.o find_points.o
+PICOBJECTS = ${LIBOBJECTS:.o=.pic.o}
+
 # Temporary files that are generated during build and test
 # and can be removed afterwards
-TEMPFILES = sift.o init.o sturm.o find_points.o \
+TEMPFILES = ${LIBOBJECTS} ${PICOBJECTS} \
             sift.s sift.i init.s find_points.h init_sieve.h \
             gen_find_points_h gen_init_sieve_h \
             rptest.out rptest-many.out rptest-high.out \
@@ -256,13 +280,16 @@ TEMPFILES = sift.o init.o sturm.o find_points.o \
             sift-debug.o find_points-debug.o main.o test2.out \
             test3.out rptest-once.out rptest-once2.out rptest-once3.out \
             test4.out testapi.out testcancel.out testinit.out test4-*.out \
+            testshared.out testshared-api.out testshared-cancel.out \
             rptest-t2.out rptest-t5.out rptest-many-t3.out \
             rptest-degrees-t4.out test3-t3.out rptest-threads-*.out
 
 # Executables and library produced when building
 TARGETFILES = ratpoints libratpoints.a rptest rptest-many rptest-high-many \
               rptest-degrees rpapi ratpoints-debug rpalloc ratpoints-alloc \
-              bench_init bench_check ratpoints-doc-3.2.pdf
+              bench_init bench_check ratpoints-doc-3.2.pdf \
+              libratpoints.so libratpoints.so.* libratpoints.dylib libratpoints.*.dylib \
+              ratpoints-shared rpapi-shared
 
 FAILED = "Test failed!"
 # what a test does when its output differs from the reference: print the
@@ -434,6 +461,29 @@ testapi: rpapi testbase-api
 	cmp -s testbase-api testapi.out || ${FAIL}
 	@./rpapi cancel > testcancel.out 2>&1 || { cat testcancel.out; ${FAIL}; }
 
+# The program and the library interface tests linked to the shared library,
+# against the same references as the static build.
+.PHONY: testshared
+testshared: ${SHARED_LINK} main.c rpapi.c ratpoints.h build.stamp \
+            test4.sh testbase4 testbase-api
+	${CC} main.c -o ratpoints-shared ${CCFLAGS_0} ${CCFLAGS2} \
+	      -L. -lratpoints -lm ${CCFLAGS}
+	${CC} rpapi.c -o rpapi-shared -DRATPOINTS_TEST_SHARED ${CCFLAGS_0} ${CCFLAGS2} \
+	      -L. -lratpoints -lm ${CCFLAGS}
+ifeq (${SYSTEM},Darwin)
+# Starting the system shell would discard DYLD_LIBRARY_PATH on macOS.
+	export DYLD_LIBRARY_PATH=$$(pwd):$${DYLD_LIBRARY_PATH}; \
+	  RP=./ratpoints-shared; . ./test4.sh > testshared.out 2>&1
+else
+	LD_LIBRARY_PATH=$$(pwd):$${LD_LIBRARY_PATH} RP=./ratpoints-shared \
+	  ./test4.sh > testshared.out 2>&1
+endif
+	cmp -s testbase4 testshared.out || ${FAIL}
+	${SHARED_PATH_VAR}=$$(pwd):$${${SHARED_PATH_VAR}} ./rpapi-shared > testshared-api.out 2>&1
+	cmp -s testbase-api testshared-api.out || ${FAIL}
+	@${SHARED_PATH_VAR}=$$(pwd):$${${SHARED_PATH_VAR}} ./rpapi-shared cancel \
+	  > testshared-cancel.out 2>&1 || { cat testshared-cancel.out; ${FAIL}; }
+
 # The sieve tables of init.c, every prime and every class of the
 # denominator, against a direct evaluation of their definition (see
 # bench_init.c); the benchmark that follows the check runs once, and its
@@ -527,15 +577,32 @@ timing: ratpoints
 	time ./ratpoints '1 0 126 0 441' 400000 -q ${RPOPTS} > /dev/null
 
 install-bin: ratpoints
-	${INSTALL} ratpoints ${INSTALL_DIR}/bin/
-	chmod 755 ${INSTALL_DIR}/bin/ratpoints
+	mkdir -p "${DESTDIR}${PREFIX}/bin"
+	${INSTALL} ratpoints "${DESTDIR}${PREFIX}/bin/"
+	chmod 755 "${DESTDIR}${PREFIX}/bin/ratpoints"
 
 install-lib: ratpoints.h libratpoints.a
-	${INSTALL} ratpoints.h ${INSTALL_DIR}/include/
-	chmod 644 ${INSTALL_DIR}/include/ratpoints.h
-	${INSTALL} libratpoints.a ${INSTALL_DIR}/lib/
-	chmod 644 ${INSTALL_DIR}/lib/libratpoints.a
+	mkdir -p "${DESTDIR}${PREFIX}/include" "${DESTDIR}${PREFIX}/lib"
+	${INSTALL} ratpoints.h "${DESTDIR}${PREFIX}/include/"
+	chmod 644 "${DESTDIR}${PREFIX}/include/ratpoints.h"
+	${INSTALL} libratpoints.a "${DESTDIR}${PREFIX}/lib/"
+	chmod 644 "${DESTDIR}${PREFIX}/lib/libratpoints.a"
 
+install-shared: ratpoints.h shared
+	mkdir -p "${DESTDIR}${PREFIX}/include" "${DESTDIR}${PREFIX}/lib"
+	${INSTALL} ratpoints.h "${DESTDIR}${PREFIX}/include/"
+	chmod 644 "${DESTDIR}${PREFIX}/include/ratpoints.h"
+	${RM} "${DESTDIR}${PREFIX}/lib/${SHARED_LIBRARY}"
+	${INSTALL} ${SHARED_LIBRARY} "${DESTDIR}${PREFIX}/lib/"
+	chmod 755 "${DESTDIR}${PREFIX}/lib/${SHARED_LIBRARY}"
+ifeq (${SYSTEM},Darwin)
+	install_name_tool -id "${PREFIX}/lib/${SONAME}" "${DESTDIR}${PREFIX}/lib/${SHARED_LIBRARY}"
+else
+	ln -sf ${SHARED_LIBRARY} "${DESTDIR}${PREFIX}/lib/${SONAME}"
+endif
+	ln -sf ${SONAME} "${DESTDIR}${PREFIX}/lib/${SHARED_LINK}"
+
+.PHONY: install install-bin install-lib install-shared
 install: install-bin install-lib
 
 # To generate the documentation, run pdflatex twice
@@ -561,8 +628,25 @@ distclean: clean
 
 debug: ratpoints-debug
 
-libratpoints.a: sift.o init.o sturm.o find_points.o
-	ar rs libratpoints.a sift.o init.o sturm.o find_points.o
+libratpoints.a: ${LIBOBJECTS}
+	ar rs libratpoints.a ${LIBOBJECTS}
+
+.PHONY: shared
+shared: ${SHARED_LINK}
+
+${SHARED_LINK}: ${SONAME}
+	ln -sf ${SONAME} $@
+
+ifneq (${SYSTEM},Darwin)
+${SONAME}: ${SHARED_LIBRARY}
+	ln -sf ${SHARED_LIBRARY} $@
+endif
+
+${SHARED_LIBRARY}: ${PICOBJECTS}
+	${CC} ${SHARED_FLAGS} -o $@ ${PICOBJECTS} \
+	      ${CCFLAGS_0} ${CCFLAGS2} -lm ${CCFLAGS}
+
+${PICOBJECTS}: PICFLAGS = -fPIC -fvisibility=hidden
 
 ratpoints: libratpoints.a main.c ratpoints.h build.stamp
 	${CC} main.c -o ratpoints ${CCFLAGS_0} ${CCFLAGS2} ${CCFLAGS3} ${CCFLAGS}
@@ -574,8 +658,8 @@ ratpoints-debug: sift-debug.o init.o sturm.o find_points-debug.o main.o build.st
 	${CC} sift-debug.o init.o sturm.o find_points-debug.o main.o \
               -o ratpoints-debug ${CCFLAGS_0} ${CCFLAGS2} -lm ${CCFLAGS}
 
-sift.o: sift.c ratpoints.h rp-private.h build.stamp
-	${CC} sift.c -c -o sift.o ${CCFLAGS_0} -funroll-loops ${CCFLAGS}
+sift.o sift.pic.o: sift.c ratpoints.h rp-private.h build.stamp
+	${CC} sift.c -c -o $@ ${CCFLAGS_0} -funroll-loops ${CCFLAGS} ${PICFLAGS}
 
 sift-debug.o: sift.c ratpoints.h rp-private.h build.stamp
 	${CC} sift.c -c -o sift-debug.o ${CCFLAGS_0} -funroll-loops -DDEBUG ${CCFLAGS}
@@ -586,17 +670,17 @@ sift.s: sift.c ratpoints.h rp-private.h build.stamp
 sift.i: sift.c ratpoints.h rp-private.h build.stamp
 	${CC} sift.c -E -o sift.i ${CCFLAGS_0} -funroll-loops ${CCFLAGS}
 
-init.o: init.c ratpoints.h rp-private.h init_sieve.h build.stamp
-	${CC} init.c -c -o init.o ${CCFLAGS_0} -funroll-loops -O3 ${CCFLAGS}
+init.o init.pic.o: init.c ratpoints.h rp-private.h init_sieve.h build.stamp
+	${CC} init.c -c -o $@ ${CCFLAGS_0} -funroll-loops -O3 ${CCFLAGS} ${PICFLAGS}
 
 init.s: init.c ratpoints.h rp-private.h init_sieve.h build.stamp
 	${CC} init.c -S -o init.s ${CCFLAGS_0} -funroll-loops -O3 ${CCFLAGS}
 
-sturm.o: sturm.c ratpoints.h rp-private.h build.stamp
-	${CC} sturm.c -c -o sturm.o ${CCFLAGS_0} ${CCFLAGS}
+sturm.o sturm.pic.o: sturm.c ratpoints.h rp-private.h build.stamp
+	${CC} sturm.c -c -o $@ ${CCFLAGS_0} ${CCFLAGS} ${PICFLAGS}
 
-find_points.o: find_points.c ratpoints.h rp-private.h primes.h find_points.h build.stamp
-	${CC} find_points.c -c -o find_points.o ${CCFLAGS_0} ${CCFLAGS}
+find_points.o find_points.pic.o: find_points.c ratpoints.h rp-private.h primes.h find_points.h build.stamp
+	${CC} find_points.c -c -o $@ ${CCFLAGS_0} ${CCFLAGS} ${PICFLAGS}
 
 find_points-debug.o: find_points.c ratpoints.h rp-private.h primes.h find_points.h build.stamp
 	${CC} find_points.c -c -o find_points-debug.o ${CCFLAGS_0} -DDEBUG ${CCFLAGS}
